@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+node .githooks/check-staged.mjs
+npm run shield
+npm run verify

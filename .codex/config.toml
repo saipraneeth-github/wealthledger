@@ -1,0 +1,6 @@
+# Keep browser activity visible and separate from personal profiles.
+[mcp_servers.playwright]
+command = "cmd.exe"
+args = ["/d", "/c", "npm.cmd", "run", "--silent", "mcp:playwright"]
+enabled = true
+startup_timeout_sec = 45

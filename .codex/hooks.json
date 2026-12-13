@@ -1,0 +1,14 @@
+{
+  "description": "Load only the curated WealthLedger engineering notes",
+  "hooks": {
+    "SessionStart": [{
+      "matcher": "startup|resume",
+      "hooks": [{
+        "type": "command",
+        "command": "node .codex/session-start.mjs",
+        "timeout": 5,
+        "statusMessage": "Loading WealthLedger project memory"
+      }]
+    }]
+  }
+}

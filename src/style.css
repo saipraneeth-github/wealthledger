@@ -1,0 +1,383 @@
+@import "tailwindcss" source(none);
+@source "./";
+@source "../index.html";
+.pages {
+  display: flex;
+  gap: 6px;
+  margin-left: 36px;
+}
+.pages a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 16px;
+  font-weight: 600;
+  color: #536373;
+  border-radius: 9px;
+}
+.pages a[aria-current] {
+  background: #e5f6f0;
+  color: #086c58;
+}
+.pages a:hover {
+  background: #eff7f5;
+}
+dialog select {
+  display: block;
+  width: 100%;
+  border: 1px solid #dfe5eb;
+  border-radius: 8px;
+  margin-top: 5px;
+  padding: 9px 12px;
+  background: white;
+}
+dialog label {
+  display: block;
+}
+dialog input,
+dialog select {
+  font-size: 16px;
+}
+dialog [role="alert"] {
+  color: #b83522;
+}
+@media (max-width: 760px) {
+  header .wrap {
+    flex-wrap: wrap;
+  }
+  .pages {
+    order: 3;
+    width: 100%;
+    margin: 5px 0 0;
+  }
+  .pages a {
+    flex: 1;
+    padding: 8px;
+  }
+}
+@theme {
+  --color-primary: #087965;
+}
+body {
+  background: #f5f7f9;
+  color: #142d38;
+  font:
+    500 14px/1.5 "Segoe UI",
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+button {
+  cursor: pointer;
+}
+.wrap {
+  width: min(1120px, 92%);
+  margin: auto;
+}
+header {
+  background: white;
+  border-bottom: 1px solid #e3e8ec;
+  padding: 16px 0;
+}
+main.wrap {
+  padding: 32px 0 60px;
+}
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -1.1px;
+}
+h2 {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.5px;
+}
+p {
+  color: #657587;
+}
+.banner {
+  background: #0d373d url(/hills.svg) no-repeat right center;
+  background-size: 62% 100%;
+  color: white;
+  border-radius: 18px;
+  padding: 26px 32px;
+  margin: 24px 0;
+}
+.banner label {
+  color: #cef2ea;
+}
+.banner input {
+  border-bottom: 1px solid #ffffff60;
+  width: 235px;
+  padding-bottom: 4px;
+}
+.banner input::placeholder {
+  color: white;
+}
+input:focus {
+  outline: none;
+}
+input[type="number"] {
+  appearance: textfield;
+}
+input::-webkit-inner-spin-button,
+input::-webkit-outer-spin-button {
+  appearance: none;
+}
+.banner input:focus {
+  border-color: #65e9ba;
+}
+.panel,
+dialog {
+  border: 1px solid #e1e7eb;
+  border-radius: 16px;
+  background: white;
+  box-shadow: 0 3px 6px #16314304;
+}
+nav,
+.head,
+.entry,
+.summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+nav {
+  border-bottom: 1px solid #e6ebee;
+  padding: 0 18px;
+}
+nav button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #657587;
+  font-weight: 600;
+  min-height: 62px;
+  flex: 1;
+  border-bottom: 3px solid transparent;
+  padding-top: 3px;
+}
+nav button[aria-pressed="true"] {
+  border-color: #0a9477;
+  color: #087965;
+}
+nav button:hover {
+  background: #f6fbfa;
+}
+.head {
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 1.1px;
+  color: #728092;
+  font-weight: 650;
+  margin: 21px 0 6px;
+}
+.entry {
+  min-height: 61px;
+  gap: 8px;
+  border-bottom: 1px solid #eef1f4;
+}
+.entry i {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: #efebff;
+  color: #7860cc;
+}
+.entry:nth-child(4n + 3) i {
+  background: #e1f6ed;
+  color: #198462;
+}
+.entry:nth-child(4n) i {
+  background: #fff2da;
+  color: #c58219;
+}
+.entry:nth-child(4n + 1) i {
+  background: #e7f1ff;
+  color: #437bd1;
+}
+.amount,
+dialog input {
+  border: 1px solid #dfe5eb;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  padding: 7px 12px;
+  color: #6b7889;
+}
+.amount input {
+  width: 130px;
+  text-align: right;
+  color: #142d38;
+  font-weight: 600;
+}
+.amount:focus-within,
+dialog input:focus {
+  border-color: #109c80;
+  box-shadow: 0 0 0 3px #e1f6ed;
+}
+.ringChart {
+  width: 188px;
+  height: 188px;
+  border-radius: 100%;
+  padding: 19px;
+  margin: 24px auto;
+}
+.ringChart div {
+  height: 100%;
+  border-radius: 100%;
+  background: white;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #687788;
+  font-size: 13px;
+}
+.ringChart b {
+  font-size: 30px;
+  color: #142d38;
+  letter-spacing: -1px;
+}
+.summary {
+  background: #e7f8f2;
+  color: #067660;
+  padding: 14px;
+  border-radius: 10px;
+  font-weight: 600;
+  margin-top: 22px;
+}
+.summary strong {
+  font-size: 18px;
+}
+.negative {
+  background: #fff1ef;
+  color: #b83522;
+}
+dialog {
+  margin: auto;
+  padding: 24px;
+  width: min(400px, 94vw);
+  color: inherit;
+}
+dialog::backdrop {
+  background: #102e3566;
+}
+dialog input {
+  width: 100%;
+  margin-top: 5px;
+}
+@media (max-width: 680px) {
+  main.wrap {
+    padding-top: 20px;
+  }
+  h1 {
+    font-size: 26px;
+  }
+  .banner {
+    background-size: 65% 85%;
+    background-position: right bottom;
+    padding: 18px;
+    margin: 18px 0;
+    background-image:
+      linear-gradient(to right, #0d373d, transparent 64%), url(/hills.svg);
+    background-size: 65% 100%;
+  }
+  .banner input {
+    width: 45vw;
+    font-size: 23px;
+  }
+  nav {
+    padding: 0 4px;
+  }
+  nav button {
+    font-size: 11px;
+    flex-direction: column;
+    line-height: 1.2;
+    gap: 4px;
+  }
+  .amount {
+    padding: 6px 8px;
+  }
+  .amount input {
+    width: 22vw;
+    font-size: 16px;
+  }
+  .entry {
+    font-size: 13px;
+  }
+  .entry i {
+    width: 29px;
+    height: 29px;
+  }
+  .head {
+    font-size: 10px;
+  }
+  header strong {
+    font-size: 16px;
+  }
+  header img {
+    width: 28px;
+  }
+}
+@media (max-width: 900px) {
+  header .wrap {
+    flex-wrap: wrap;
+  }
+  .pages {
+    order: 3;
+    width: 100%;
+    margin: 5px 0 0;
+  }
+  .pages a {
+    flex: 1;
+    padding: 9px 3px;
+    gap: 4px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 390px) {
+  .pages a {
+    flex-direction: column;
+    font-size: 12px;
+  }
+}
+.pages {
+  margin-left: 12px;
+  gap: 3px;
+}
+.pages a {
+  padding: 9px 10px;
+}
+@media (max-width: 1150px) {
+  header .wrap {
+    flex-wrap: wrap;
+  }
+  .pages {
+    order: 3;
+    width: 100%;
+    margin: 6px 0 0;
+    gap: 0;
+  }
+  .pages a {
+    flex: 1;
+    padding: 8px 2px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 670px) {
+  .pages a {
+    flex-direction: column;
+    font-size: clamp(9px, 2.8vw, 12px);
+    gap: 4px;
+  }
+  .pages a svg {
+    height: 18px;
+    width: 18px;
+  }
+}
