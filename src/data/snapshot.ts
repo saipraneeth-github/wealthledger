@@ -1,3 +1,4 @@
+import { preferences } from "../workspace";
 import { z } from "zod";
 import { calculate, type Ledger } from "../db";
 import { paise } from "../finance";
@@ -212,14 +213,14 @@ export async function snapshot(db: Ledger) {
     );
     return validate({
       format: "WealthLedger/1",
-      income: Number(localStorage.getItem("monthlyIncome") || 0),
+      income: Number(preferences.getItem("monthlyIncome") || 0),
       ...Object.fromEntries(entries),
     });
   });
 }
 export async function replace(db: Ledger, input: unknown, expected: Snapshot) {
   const next = validate(input);
-  const before = localStorage.getItem("monthlyIncome");
+  const before = preferences.getItem("monthlyIncome");
   let wrote = false;
   try {
     await db.transaction("rw", db.tables, async () => {
@@ -229,13 +230,13 @@ export async function replace(db: Ledger, input: unknown, expected: Snapshot) {
         await db.table(tab).clear();
         await db.table(tab).bulkAdd(next[tab]);
       }
-      localStorage.setItem("monthlyIncome", String(next.income));
+      preferences.setItem("monthlyIncome", String(next.income));
       wrote = true;
     });
   } catch (e) {
     if (wrote) {
-      if (before === null) localStorage.removeItem("monthlyIncome");
-      else localStorage.setItem("monthlyIncome", before);
+      if (before === null) preferences.removeItem("monthlyIncome");
+      else preferences.setItem("monthlyIncome", before);
     }
     throw e;
   }

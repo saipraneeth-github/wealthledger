@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./demo";
 import { createHash } from "node:crypto";
 
 test("Three-month history preserves February when January is backfilled", async ({
@@ -72,13 +72,11 @@ test("Three-month history preserves February when January is backfilled", async 
   };
   const button = (name: string) => p.getByRole("button", { name, exact: true });
   await p.goto("/#data");
-  await p
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "sample.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(data)),
-    });
+  await p.locator("input[type=file]").setInputFiles({
+    name: "sample.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(data)),
+  });
   await button("Replace local data").click();
   await expect(p.getByText("Backup restored.")).toBeVisible();
   await p

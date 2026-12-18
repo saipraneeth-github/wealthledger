@@ -2,6 +2,10 @@
 
 WealthLedger is an offline-first personal finance PWA for planning expenses, reconciling bank statements and tracking investments in INR. It runs as static files built with Vite, React, TypeScript, Tailwind, shadcn/ui and Dexie. Google Sheets sync is optional.
 
+## Multi-user preview
+
+Read [Google sign-in, account switching and migration](docs/Google-Cloud-Setup.md) before testing. Personal workspaces now require a device passphrase. Read [local protection and recovery](docs/Local-Protection.md) before converting a workspace. Use synthetic data until the preview has been independently reviewed. The shared demo works without Google and remains unencrypted.
+
 ## Local development
 
 Use Node 22.12+ and npm.
@@ -21,7 +25,7 @@ Under Accounts, add a bank account, credit card or wallet using a nickname. Ente
 
 The six ledger stores are in IndexedDB. Starter categories are zero-value planned budgets created only on first use. Expected income is a separate localStorage preference because the six-table schema has no income setting.
 
-Data belongs to this browser profile and origin, including the port. Clearing site data removes your entries. Back up your ledger before changing browsers, domains or ports. Local operation requires no Google account.
+Data belongs to this browser profile and origin, including the port. Clearing site data removes your entries. Back up your ledger before changing browsers, domains or ports. The shared demo requires no Google account.
 
 ## Phase 3
 
@@ -91,11 +95,11 @@ Import the repository into a personal project. Select the Vite preset, use `npm 
 ### Optional Google Sheets setup
 
 1. In [Google Cloud](https://console.cloud.google.com/), select a project, enable Google Sheets API and configure the OAuth consent screen. For an external testing app, add your own account to the test users.
-2. Create an OAuth client of type **Web application**. Add each authorised JavaScript origin including scheme and port, without paths or fragments. Examples include `http://localhost:5173`, `http://localhost:4173` and `https://YOUR-USER.github.io`. Use the actual origin shown by Data & sync. See [Google's client setup](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid).
-3. Paste the public client ID into Data & sync or set `VITE_GOOGLE_CLIENT_ID` in an untracked `.env.local` before building. Never supply a client secret. Select **Enable Google sign-in**, then **Sign in with Google**. Google Identity Services loads only on request. Access uses the [browser token model](https://developers.google.com/identity/oauth2/web/guides/use-token-model). Tokens are kept in memory. Sign in again after a reload or token expiry.
-4. The app requests the [spreadsheets scope](https://developers.google.com/workspace/sheets/api/scopes) to support IDs of existing sheets. This permission covers all accessible spreadsheets. Only authorise deployments you trust. The app targets the selected spreadsheet. To revoke the grant, remove its access in your Google account settings.
-5. On your main device, create one master sheet or paste the URL of a blank spreadsheet. A new master has accounts, planned_budgets, transactions, categorization_rules, investments and investment_logs tabs. Monthly income is stored in the planned_budgets header alongside the column names. The sheet is an editable financial record. Keep tab names, IDs, headers, hash columns and relationships intact. Keep formulas and custom reports outside the managed tabs, which sync rewrites as literal values.
-6. Use **Open & share master sheet** to manage sharing in Google Drive. Grant edit access only to trusted users. On the second device, sign in and paste the **same** sheet URL. Select **Compare & sync**, review both directions and confirm. Keep a JSON backup before connecting populated devices.
+2. Create an OAuth client of type **Web application**. Add each authorised JavaScript origin including scheme and port, without paths or fragments. Examples include `http://localhost:5173`, `http://localhost:4173` and `https://YOUR-USER.github.io`. Use the origin shown in Google sign-in settings. See [Google's client setup](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid).
+3. Paste the public client ID into Google sign-in settings or set `VITE_GOOGLE_CLIENT_ID` in an untracked `.env.local` before building. Never supply a client secret. Select **Enable Google sign-in**, then **Continue with Google**. Use **Data & sync → Connect Google Sheets** with the same account. Google Identity Services loads only on request. Access uses the [browser token model](https://developers.google.com/identity/oauth2/web/guides/use-token-model). Tokens are kept in memory. Sign in again after a reload or token expiry.
+4. Use the [Google Picker setup instructions](docs/Google-Cloud-Setup.md#google-picker-and-file-access) for existing sheets. WealthLedger requests [drive.file](https://developers.google.com/workspace/sheets/api/scopes) plus identity scopes. Google grants access to files created with or selected for this app. The app syncs one linked master per workspace. Review previous grants in your Google Account when upgrading.
+5. On your main device, create one master sheet or use **Choose from Google Drive** to select an authorized spreadsheet inside WealthLedger. If missing, use **Grant file access → Open Google Picker**. Pasted links only work for files the app can already access. A new master has accounts, planned_budgets, transactions, categorization_rules, investments and investment_logs tabs. Monthly income is stored in the planned_budgets header alongside the column names. The sheet is an editable financial record. Keep tab names, IDs, headers, hash columns and relationships intact. Keep formulas and custom reports outside the managed tabs, which sync rewrites as literal values.
+6. Use **Open & share master sheet** to manage sharing in Google Drive. Grant edit access only to trusted users. On the second device, sign in and choose the **same** sheet. If using a previously authorized URL, select **Compare & sync**. Then review both directions and confirm. Keep a JSON backup before connecting populated devices.
 7. The last successful sync stores local row fingerprints. Independent edits merge. Conflicts need a choice of device or sheet for all conflicting rows. Sync pauses for inconsistent relationships, duplicates or unexpected sheet layouts. If devices independently imported the same statement with different IDs, reconcile their data before retrying.
 8. Auto sync is optional per session. It checks every minute in a visible, online tab and on reconnect, pausing for deletions and conflicts. Sync rechecks for changed data before writing and uses a Sheets batch update. Simultaneous edits in the final network interval can still race. Avoid editing from multiple devices at exactly the same time. Sync requires network access and is subject to Google quotas and browser storage limits. Disconnecting leaves both the sheet and local ledger intact.
 

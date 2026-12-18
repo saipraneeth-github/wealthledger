@@ -24,6 +24,7 @@ import {
 } from "./model";
 import { CashChart, Spending } from "./Charts";
 import { Portfolio } from "./Portfolio";
+import { Forecast } from "./Forecast";
 import "./insights.css";
 
 const money = currency.format;
@@ -286,6 +287,7 @@ function Dashboard({
   );
 }
 export default function Insights({
+  forecast,
   month,
   setMonth,
   portfolio,
@@ -295,6 +297,7 @@ export default function Insights({
   month: string;
   setMonth: (value: string) => void;
   income: number;
+  forecast: boolean;
 }) {
   const now = today().slice(0, 7);
 
@@ -310,10 +313,11 @@ export default function Insights({
     [],
   );
   const report = useMemo(
-    () => (data ? overview(data, portfolio ? now : month) : undefined),
-    [data, portfolio, month, now],
+    () => (data ? overview(data, portfolio || forecast ? now : month) : undefined),
+    [data, portfolio, forecast, month, now],
   );
   if (!data || !report) return <p>Reading your ledger…</p>;
+  if (forecast) return <Forecast data={data} report={report} income={income} now={now} />;
   return (
     <div className="insights">
       <div className="flex items-center justify-between gap-4 flex-wrap">

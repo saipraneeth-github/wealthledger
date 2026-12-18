@@ -6,8 +6,9 @@ import {
   type Tab,
   type Snapshot,
 } from "./snapshot";
+import { currentUser } from "../workspace";
 const endpoint = "https://sheets.googleapis.com/v4/spreadsheets";
-export const scope = "https://www.googleapis.com/auth/spreadsheets";
+export const scope = "https://www.googleapis.com/auth/drive.file";
 export function sheetId(input: string) {
   const id = input
     .trim()
@@ -20,13 +21,55 @@ export function sheetId(input: string) {
     );
   return id;
 }
-type Token = { access_token: string; expires_in: number; error?: string };
+export function validateScopes(granted: unknown) {
+  const permissions =
+    typeof granted === "string" ? granted.trim().split(/\s+/) : [];
+  const allowed = new Set([
+    "openid",
+    "email",
+    "profile",
+    "https://www.googleapis.com/auth/userinfo.email",
+    "https://www.googleapis.com/auth/userinfo.profile",
+    scope,
+  ]);
+  if (!permissions.includes(scope) || permissions.some((p) => !allowed.has(p)))
+    throw new DataError(
+      "Google did not return file-specific access. Review your Google permissions and reconnect.",
+    );
+}
+type Token = {
+  scope: string;
+  access_token: string;
+  expires_in: number;
+  error?: string;
+};
 type GIS = {
   accounts: {
+    id: {
+      initialize(options: {
+        client_id: string;
+        nonce: string;
+        auto_select: boolean;
+        callback: (result: { credential: string }) => void;
+      }): void;
+      renderButton(
+        element: HTMLElement,
+        options: {
+          theme: string;
+          size: string;
+          text: string;
+          shape: string;
+          width: number;
+        },
+      ): void;
+      disableAutoSelect(): void;
+    };
     oauth2: {
       initTokenClient: (options: {
         client_id: string;
         scope: string;
+        login_hint: string;
+        include_granted_scopes: boolean;
         callback: (t: Token) => void;
         error_callback: () => void;
       }) => { requestAccessToken: () => void };
@@ -54,8 +97,12 @@ export function loadGoogle(): Promise<void> {
     document.head.appendChild(script);
   });
 }
-export function authorize(client_id: string): Promise<Token> {
-  return new Promise((resolve, reject) => {
+export async function authorize(client_id: string): Promise<Token> {
+  const user = currentUser();
+  if (!user || user.localOnly || client_id !== user.client)
+    throw new DataError("Sign in to a personal workspace first.");
+  if(!window.google?.accounts.oauth2) await loadGoogle();
+  const token = await new Promise<Token>((resolve, reject) => {
     const fail = () =>
       reject(
         new DataError(
@@ -65,12 +112,39 @@ export function authorize(client_id: string): Promise<Token> {
     window
       .google!.accounts.oauth2.initTokenClient({
         client_id,
-        scope,
+        scope: "openid email " + scope,
+        login_hint: user.sub,
+        include_granted_scopes: false,
         callback: (t) => (t.access_token ? resolve(t) : fail()),
         error_callback: fail,
       })
       .requestAccessToken();
   });
+  validateScopes(token.scope);
+  const response = await fetch(
+    "https://openidconnect.googleapis.com/v1/userinfo",
+    {
+      headers: { Authorization: "Bearer " + token.access_token },
+      cache: "no-store",
+      redirect: "error",
+      credentials: "omit",
+    },
+  );
+  if (!response.ok)
+    throw new DataError(
+      "Could not verify the Sheets account. Please reconnect.",
+    );
+  const info: unknown = await response.json();
+  if (
+    !info ||
+    typeof info !== "object" ||
+    !("sub" in info) ||
+    info.sub !== user.sub
+  )
+    throw new DataError(
+      "Choose the same Google account you used to open this workspace.",
+    );
+  return token;
 }
 type Primitive = string | number | boolean;
 type Grid = Primitive[][];
@@ -173,8 +247,12 @@ function cellRows(tab: Tab, s: Snapshot) {
     })),
   }));
 }
+export class SheetAccessError extends DataError {}
+export class SheetsSessionExpired extends DataError {}
+export const defaultSheetTitle = "WealthLedger · Master";
 async function api<T>(token: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(endpoint + path, {
+    signal: AbortSignal.timeout(45000),
     method: body ? "POST" : "GET",
     cache: "no-store",
     headers: {
@@ -183,23 +261,25 @@ async function api<T>(token: string, path: string, body?: unknown): Promise<T> {
     },
     body: body ? JSON.stringify(body) : undefined,
   });
+  if (response.status === 401)
+    throw new SheetsSessionExpired("Sign in again to renew Google access.");
+  if (path && (response.status === 403 || response.status === 404))
+    throw new SheetAccessError(
+      "Sheet unavailable. Select it in Google Drive to grant access, or check your account and edit permissions.",
+    );
   if (!response.ok)
     throw new DataError(
-      response.status === 401
-        ? "Sign in again to renew Google access."
-        : response.status === 403
-          ? "Enable Sheets API and check your permission to edit this sheet."
-          : response.status === 404
-            ? "Sheet not found. Check the ID and Google account."
-            : "Google Sheets request failed (" +
-              response.status +
-              "). Retry after checking your sheet.",
+      response.status === 403
+        ? "Check that Sheets API is enabled and you have permission to create files."
+        : "Google Sheets request failed (" +
+            response.status +
+            "). Check your sheet and try again.",
     );
   return response.json();
 }
 export async function createMaster(token: string, s: Snapshot) {
   const result = await api<{ spreadsheetId: string }>(token, "", {
-    properties: { title: "WealthLedger · Master" },
+    properties: { title: defaultSheetTitle },
     sheets: tabs.map((title) => ({
       properties: {
         title,
@@ -216,10 +296,16 @@ export async function createMaster(token: string, s: Snapshot) {
 }
 export async function readMaster(token: string, id: string) {
   const path = "/" + sheetId(id);
-  const meta = await api<{ sheets: { properties: Info }[] }>(
+  const meta = await api<{
+    properties?: { title: string };
+    sheets: { properties: Info }[];
+  }>(
     token,
-    path + "?fields=sheets(properties(sheetId,title,gridProperties))",
+    path +
+      "?fields=properties(title),sheets(properties(sheetId,title,gridProperties))",
   );
+  const title =
+    typeof meta.properties?.title === "string" ? meta.properties.title : "";
   const info = meta.sheets.map((s) => s.properties);
   const found = tabs.filter((title) => info.some((i) => i.title === title));
   if (found.length !== tabs.length && found.length !== 0)
@@ -241,9 +327,9 @@ export async function readMaster(token: string, id: string) {
       throw new DataError(
         "This spreadsheet already contains other data. Select an empty spreadsheet or a WealthLedger master.",
       );
-    return { info, snapshot: null };
+    return { info, title, snapshot: null };
   }
-  return { info, snapshot: decode(grids) };
+  return { info, title, snapshot: decode(grids) };
 }
 export async function writeMaster(
   token: string,

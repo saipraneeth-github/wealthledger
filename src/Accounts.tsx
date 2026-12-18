@@ -191,7 +191,11 @@ function AccountForm({
 
 export function Accounts() {
   const accounts = useLiveQuery(() =>
-    db.accounts.orderBy("updated_at").reverse().toArray(),
+    db.accounts
+      .toArray()
+      .then((rows) =>
+        rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
+      ),
   );
   const [edit, setEdit] = useState<Account | "new" | null>(null);
   if (!accounts) return <p>Loading accounts…</p>;

@@ -154,13 +154,13 @@ export async function importRows(
     const present = new Set(
       await db.transactions
         .where("dedupe_hash")
-        .anyOf(rows.map((r) => r.dedupe_hash))
+        .anyOf(rows.map((r) => db.hashIndex(r.dedupe_hash)))
         .keys(),
     );
     const fresh: Transaction[] = [];
     for (let t of rows) {
-      if (present.has(t.dedupe_hash)) continue;
-      present.add(t.dedupe_hash);
+      if (present.has(db.hashIndex(t.dedupe_hash))) continue;
+      present.add(db.hashIndex(t.dedupe_hash));
       const hit = lookup(t.raw_description);
       if (hit) t = tag(t, hit);
       if (t.linked_investment_id) await updateLink(db, t);

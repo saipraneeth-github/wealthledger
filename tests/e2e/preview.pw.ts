@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./demo";
 
 test("SBI statement fits the phone without clipping or horizontal scrolling", async ({
   page,

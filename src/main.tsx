@@ -1,3 +1,4 @@
+import { preferences, scopedKey } from "./workspace";
 import { createRoot } from "react-dom/client";
 import {
   lazy,
@@ -84,10 +85,10 @@ function App({ initial }: { initial: Budget[] }) {
   }
   const accountsPage = page === "#accounts";
   const bankPage = page === "#transactions";
-  const insightsPage = page === "#dashboard" || page === "#portfolio";
+  const insightsPage = ["#dashboard", "#portfolio", "#forecast"].includes(page);
   const [rows, setRows] = useState(initial);
   const [income, setIncome] = useState(
-    Number(localStorage.getItem("monthlyIncome") || 0),
+    Number(preferences.getItem("monthlyIncome") || 0),
   );
   const [group, setGroup] = useState(0);
   const [editing, setEditing] = useState<Budget | null>(null);
@@ -101,11 +102,12 @@ function App({ initial }: { initial: Budget[] }) {
       if (location.hash === "#data") setVisited(true);
     }
     function sync(e: StorageEvent) {
-      if (e.key === "monthlyIncome") setIncome(Number(e.newValue || 0));
+      if (e.key === scopedKey("monthlyIncome"))
+        setIncome(Number(preferences.getItem("monthlyIncome") || 0));
     }
     async function reload() {
       setRows(await db.planned_budgets.toArray());
-      setIncome(Number(localStorage.getItem("monthlyIncome") || 0));
+      setIncome(Number(preferences.getItem("monthlyIncome") || 0));
       setEditing(null);
     }
     window.addEventListener("ledger-updated", reload);
@@ -201,6 +203,7 @@ function App({ initial }: { initial: Budget[] }) {
               month={month}
               setMonth={setMonth}
               portfolio={page === "#portfolio"}
+              forecast={page === "#forecast"}
               income={income}
             />
           </Suspense>
@@ -234,7 +237,7 @@ function App({ initial }: { initial: Budget[] }) {
                     const value = Number(e.target.value);
                     setIncome(value);
                     try {
-                      localStorage.setItem("monthlyIncome", String(value));
+                      preferences.setItem("monthlyIncome", String(value));
                     } catch {
                       setStatus("Save failed");
                     }
@@ -520,12 +523,39 @@ function App({ initial }: { initial: Budget[] }) {
     </>
   );
 }
+import { Login, Welcome, watchLogout, signOut } from "./Login";
+import { idleLock, rememberTab } from "./security/Unlock";
+import type { Cipher } from "./security/crypto";
+import { bindWorkspace, demoKey, type Identity } from "./workspace";
+import { openWorkspace } from "./db";
 const root = createRoot(document.getElementById("root")!);
-db.planned_budgets
-  .toArray()
-  .then((initial) => root.render(<App initial={initial} />))
-  .catch(() =>
+async function start(user: Identity | null, key?: Cipher) {
+  try {
+    const name = await bindWorkspace(user, key);
+    if (user) sessionStorage.removeItem(demoKey);
+    else sessionStorage.setItem(demoKey, "active");
+    watchLogout();
+    if (key) {
+      idleLock(signOut);
+      window.addEventListener("pagehide", () => key.destroy());
+    }
+    const initial = await openWorkspace(name, key);
+    if (user) rememberTab(name, user);
+    function enter() {
+      preferences.setItem("introduced", "1");
+      root.render(<App initial={initial} />);
+    }
+    if (user && !preferences.getItem("introduced"))
+      root.render(<Welcome done={enter} />);
+    else enter();
+  } catch {
     root.render(
-      <p>Unable to open WealthLedger. Enable browser storage and reload.</p>,
-    ),
-  );
+      <p role="alert">
+        Unable to open WealthLedger. Close other tabs, check browser storage and
+        reload. Keep your site data intact.
+      </p>,
+    );
+  }
+}
+if (sessionStorage.getItem(demoKey) === "active") void start(null);
+else root.render(<Login start={start} />);

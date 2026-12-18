@@ -1,3 +1,4 @@
+import { preferences, scopedKey } from "../workspace";
 const storeKey = "wealthledger.pdf-locker.v1";
 const encoder = new TextEncoder();
 type Secrets = Record<string, Record<string, string>>;
@@ -35,7 +36,11 @@ export async function seal(
   const bytes = encoder.encode(JSON.stringify(values));
   try {
     const encrypted = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv, additionalData: encoder.encode(storeKey) },
+      {
+        name: "AES-GCM",
+        iv,
+        additionalData: encoder.encode(scopedKey(storeKey)),
+      },
       key,
       bytes,
     );
@@ -50,7 +55,7 @@ export async function open(key: CryptoKey, box: Envelope): Promise<Secrets> {
       {
         name: "AES-GCM",
         iv: decode(box.iv),
-        additionalData: encoder.encode(storeKey),
+        additionalData: encoder.encode(scopedKey(storeKey)),
       },
       key,
       decode(box.data),
@@ -83,7 +88,7 @@ export function subscribe(fn: () => void) {
   };
 }
 export const state = () =>
-  key ? "open" : localStorage.getItem(storeKey) ? "locked" : "new";
+  key ? "open" : preferences.getItem(storeKey) ? "locked" : "new";
 export function lock() {
   generation++;
   clearTimeout(timeout);
@@ -98,7 +103,7 @@ function refresh() {
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", lock);
   window.addEventListener("storage", (e) => {
-    if (e.key === storeKey || e.key === null) lock();
+    if (e.key === null || e.key.endsWith("." + storeKey)) lock();
   });
   document.addEventListener("visibilitychange", () => {
     if (Date.now() >= expiry) lock();
@@ -106,16 +111,16 @@ if (typeof window !== "undefined") {
 }
 export async function unlock(pass: string, create: boolean) {
   const token = generation;
-  const raw = localStorage.getItem(storeKey);
+  const raw = preferences.getItem(storeKey);
   if (create !== !raw || pass.length < 12) throw Error();
   const box: Envelope | null = raw ? JSON.parse(raw) : null;
   const salt = box?.salt ?? encode(random(16));
   const derived = await derive(pass, salt);
   if (box) await open(derived, box);
   const initial = box ? null : await seal(derived, salt, {});
-  if (token !== generation || localStorage.getItem(storeKey) !== raw)
+  if (token !== generation || preferences.getItem(storeKey) !== raw)
     throw Error();
-  if (initial) localStorage.setItem(storeKey, JSON.stringify(initial));
+  if (initial) preferences.setItem(storeKey, JSON.stringify(initial));
   key = derived;
   refresh();
   emit();
@@ -126,13 +131,13 @@ async function access(account: string, change?: (values: Secrets) => void) {
     lock();
     throw Error();
   }
-  const raw = localStorage.getItem(storeKey)!;
+  const raw = preferences.getItem(storeKey)!;
   const box: Envelope = JSON.parse(raw);
   const values = await open(current, box);
   change?.(values);
   const next = change ? await seal(current, box.salt, values) : null;
-  if (current !== key || raw !== localStorage.getItem(storeKey)) throw Error();
-  if (next) localStorage.setItem(storeKey, JSON.stringify(next));
+  if (current !== key || raw !== preferences.getItem(storeKey)) throw Error();
+  if (next) preferences.setItem(storeKey, JSON.stringify(next));
   refresh();
   return values[account] ?? {};
 }
@@ -159,6 +164,6 @@ export async function forget(account: string) {
   });
 }
 export function reset() {
-  localStorage.removeItem(storeKey);
+  preferences.removeItem(storeKey);
   lock();
 }

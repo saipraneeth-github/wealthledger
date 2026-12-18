@@ -347,6 +347,26 @@ dialog {
 .transfer details p {
   margin-top: 12px;
 }
+.transfer .picker-settings {
+  background: #f6faf9;
+  padding: 12px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.transfer .picker-settings label,
+.cloudcard > details > .picker-settings {
+  display: block;
+  margin-top: 12px;
+}
+.transfer .picker-settings input {
+  font-size: 16px;
+}
+.cloudcard > details > button {
+  margin-top: 12px;
+  height: auto;
+  min-height: 44px;
+  white-space: normal;
+}
 .transfer label {
   font-weight: 700;
   font-size: 13px;
@@ -481,7 +501,7 @@ dialog {
     margin: 0;
       container-type: inline-size;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: 1.15fr 1fr 1fr 1.24fr 1fr 1fr;
   }
   .rail-links a {
     color: #526675;
@@ -489,7 +509,7 @@ dialog {
     flex-direction: column;
     gap: 5px;
     padding: 8px 0;
-    font-size: clamp(9px, 2.65vw, 12px);
+    font-size: clamp(9px, 2.5vw, 12px);
     letter-spacing: -0.15px;
     margin: 0;
   }
@@ -588,4 +608,11 @@ dialog {
   .insights .kpis.four .metric strong {
     font-size: 17px;
   }
+}
+.grant-access {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.grant-access > .picker-settings {
+  margin-top: 12px;
 }

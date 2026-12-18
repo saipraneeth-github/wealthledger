@@ -12,8 +12,8 @@ export default defineConfig({
   use: {
     baseURL,
     headless: false,
-    channel: "chrome",
-    launchOptions: { slowMo: 250 },
+    channel: process.env.PW_BROWSER_PATH ? undefined : "chrome",
+    launchOptions: { slowMo: 250, executablePath: process.env.PW_BROWSER_PATH },
     actionTimeout: 15000,
     screenshot: "only-on-failure",
   },

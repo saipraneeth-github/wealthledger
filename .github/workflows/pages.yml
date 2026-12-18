@@ -21,6 +21,8 @@ jobs:
       - run: npm ci
       - run: npm run verify
         env:
+          VITE_GOOGLE_PICKER_KEY: ${{ vars.VITE_GOOGLE_PICKER_KEY }}
+          VITE_GOOGLE_PROJECT_NUMBER: ${{ vars.VITE_GOOGLE_PROJECT_NUMBER }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
       - uses: actions/upload-pages-artifact@v4
         with:

@@ -1,3 +1,4 @@
+import { identityMock, login } from "./google";
 import { test, expect, type Page } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
@@ -5,6 +6,7 @@ test("Google Sheets simulation: opt-in, publish, merge, conflict, changed previe
   page: p,
   browser,
 }) => {
+  test.setTimeout(120_000);
   const button = (name: string) => p.getByRole("button", { name, exact: true });
   const visit = (name: string) =>
     p.getByRole("link", { name, exact: true }).click();
@@ -17,16 +19,10 @@ test("Google Sheets simulation: opt-in, publish, merge, conflict, changed previe
   let remote: Cell[][][] = [];
   let tabs: unknown[] = [];
   let writes = 0;
-  let googleLoads = 0;
+
   let revoked = false;
   async function mockGoogle(page: Page) {
-    await page.route("https://accounts.google.com/**", (route) => {
-      googleLoads++;
-      return route.fulfill({
-        contentType: "text/javascript",
-        body: "window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccessToken:()=>o.callback({access_token:'fixture',expires_in:3600})})}}}",
-      });
-    });
+    await identityMock(page);
     await page.route("https://sheets.googleapis.com/**", async (route) => {
       if (revoked) return route.fulfill({ status: 401, json: {} });
       const req = route.request(),
@@ -48,23 +44,23 @@ test("Google Sheets simulation: opt-in, publish, merge, conflict, changed previe
         for (const { updateCells } of req.postDataJSON().requests)
           if (updateCells.range)
             remote[updateCells.range.sheetId] = grid(updateCells.rows);
-      } else json = { sheets: tabs };
+      } else {
+        expect(url.searchParams.get("fields")).toContain("properties(title)");
+        json = { properties: { title: "Renamed test ledger" }, sheets: tabs };
+      }
       await route.fulfill({ json });
     });
   }
   await mockGoogle(p);
   await p.goto("/");
+  await login(p);
+  await button("Set up my blueprint").click();
   await income.fill("100000");
   const rent = p.getByLabel("Rent & housing");
   await rent.fill("22000");
   await visit("Data & sync");
   await expect(p.getByRole("heading", { name: "Google Sheets" })).toBeVisible();
-  expect(googleLoads).toBe(0);
-  await p
-    .getByLabel("Google OAuth client ID")
-    .fill("mock.apps.googleusercontent.com");
-  await button("Enable Google sign-in").click();
-  await button("Sign in with Google").click();
+  await button("Connect Google Sheets").click();
   p.once("dialog", (d) => d.accept());
   await button("Create master sheet").click();
   await expect(
@@ -81,11 +77,9 @@ test("Google Sheets simulation: opt-in, publish, merge, conflict, changed previe
     await peer.goto(p.url());
     const click = (name: string) =>
       peer.getByRole("button", { name, exact: true }).click();
-    await peer
-      .getByLabel("Google OAuth client ID")
-      .fill("mock.apps.googleusercontent.com");
-    await click("Enable Google sign-in");
-    await click("Sign in with Google");
+    await login(peer);
+    await click("Connect or restore data");
+    await click("Connect Google Sheets");
     await peer
       .getByLabel("Existing sheet ID or URL")
       .fill("synthetic-master-id");
@@ -107,15 +101,21 @@ test("Google Sheets simulation: opt-in, publish, merge, conflict, changed previe
     await peer.bringToFront();
     await peer.getByRole("link", { name: "Data & sync", exact: true }).click();
     await click("Compare & sync");
-    await expect(peer.getByRole("button", { name: "Keep sheet edits" })).toHaveCount(0);
+    await expect(
+      peer.getByRole("button", { name: "Keep sheet edits" }),
+    ).toHaveCount(0);
     await click("Confirm sync");
-    await expect(peer.getByText("Sync complete.", { exact: true })).toBeVisible();
+    await expect(
+      peer.getByText("Sync complete.", { exact: true }),
+    ).toBeVisible();
     expect(remote[1][1][4]).toBe(23000);
     await p.bringToFront();
     await button("Compare & sync").click();
     await expect(button("Keep device edits")).toBeVisible();
     await expect(button("Confirm sync")).toHaveCount(0);
-    const difference = p.locator("details").filter({ hasText: "Rent & housing" });
+    const difference = p
+      .locator("details")
+      .filter({ hasText: "Rent & housing" });
     await difference.locator("summary").click();
     await expect(difference).toContainText(/Device .*24000/);
     await expect(difference).toContainText(/Sheet .*23000/);
@@ -171,9 +171,45 @@ test("Google Sheets simulation: opt-in, publish, merge, conflict, changed previe
   await button("Compare & sync").click();
   await expect(p.getByRole("alert")).toContainText("Sign in again");
   expect(writes).toBe(3);
+  await expect(button("Connect Google Sheets")).toHaveCount(0);
+  await expect(p.locator(".connection")).toContainText("Renamed test ledger");
+  revoked = false;
+  await visit("Blueprint");
+  await income.fill("66000");
+  await visit("Data & sync");
+  await button("Reauthorize & sync").click();
+  await expect(button("Confirm sync")).toBeVisible();
+  expect(writes).toBe(3);
+  expect(remote[1][0][8]).toBe(65500);
+  await button("Cancel").click();
+  await expect(button("Compare & sync")).toBeVisible();
+  await p.reload();
+  await p
+    .getByLabel("Device passphrase", { exact: true })
+    .fill("test-device-pass");
+  await button("Unlock workspace").click();
+  await expect(p.locator(".connection")).toContainText("Renamed test ledger");
+  await expect(button("Create master sheet")).toHaveCount(0);
+  await expect(button("Disconnect sheet")).toBeHidden();
+  expect(await p.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(
+    true,
+  );
+  await p.screenshot({
+    path: test.info().outputPath("linked.png"),
+    scale: "css",
+  });
+  await button("Reauthorize & sync").click();
+  await expect(button("Confirm sync")).toBeVisible();
+  expect(writes).toBe(3);
+  await button("Confirm sync").click();
+  await expect(synced).toBeVisible();
+  expect(writes).toBe(4);
+  await p.getByText("Sheet settings", { exact: true }).click();
+  await button("End Sheets session").click();
+  await expect(button("Reauthorize & sync")).toBeVisible();
   await button("Disconnect sheet").click();
   await expect(p.getByText(/Disconnected. Your sheet remains/)).toBeVisible();
-  expect(remote[1][0][8]).toBe(65500);
+  expect(remote[1][0][8]).toBe(66000);
   await visit("Blueprint");
-  await expect(income).toHaveValue("65500");
+  await expect(income).toHaveValue("66000");
 });

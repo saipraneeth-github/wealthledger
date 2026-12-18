@@ -1,3 +1,9 @@
+import {
+  encryptedBackup,
+  isEncrypted,
+  readEncrypted,
+} from "../security/crypto";
+import { BackupDialog } from "../security/BackupDialog";
 import { useState, useRef, useEffect, type ChangeEvent } from "react";
 import {
   DatabaseBackup,
@@ -17,25 +23,34 @@ import {
   replace,
   validate,
   backup,
+  download,
   message,
   DataError,
   type Snapshot,
   type Tab,
 } from "./snapshot";
-import { loadGoogle, authorize, sheetId } from "./sheets";
+import { missingSelection, pickSheet } from "./picker";
+import { authorizedSheets, type AuthorizedSheets } from "./authorized";
+import { currentUser, preferences } from "../workspace";
+import {
+  authorize,
+  sheetId,
+  SheetAccessError,
+  SheetsSessionExpired,
+} from "./sheets";
 import {
   apply,
   create,
   disconnect,
   lastId,
   lastTime,
+  lastTitle,
   prepare,
   type Preview,
 } from "./transfer";
 import type { Choice } from "./merge";
 import { today } from "../insights/model";
 
-const clientKey = "wealthledger.client";
 type Session = Awaited<ReturnType<typeof authorize>>;
 type Props = {
   month: string;
@@ -91,14 +106,38 @@ export default function SyncPage({
   exporting,
   setSync,
 }: Props) {
-  const [client, setClient] = useState(
-    localStorage.getItem(clientKey) ||
-      import.meta.env.VITE_GOOGLE_CLIENT_ID ||
-      "",
-  );
-  const [ready, setReady] = useState(!!window.google?.accounts?.oauth2);
+  const user = currentUser();
+  const [secure, setSecure] = useState<
+    { saving: true } | { saving: false; box: unknown } | null
+  >(null);
   const [session, setSession] = useState<Session | null>(null);
   const [id, setId] = useState(lastId);
+  const [repair, setRepair] = useState(false);
+  const [pickerKey, setPickerKey] = useState(
+    () =>
+      preferences.getItem("wealthledger.sync.pickerKey") ||
+      import.meta.env.VITE_GOOGLE_PICKER_KEY ||
+      "",
+  );
+  const [project, setProject] = useState(
+    () =>
+      preferences.getItem("wealthledger.sync.project") ||
+      import.meta.env.VITE_GOOGLE_PROJECT_NUMBER ||
+      user?.client.match(/^\d+(?=-)/)?.[0] ||
+      "",
+  );
+  const pickerAbort = useRef<AbortController | null>(null);
+  const [available, setAvailable] = useState<AuthorizedSheets | null>(null);
+  const availableRef = useRef<HTMLDivElement>(null);
+  const [recovered, setRecovered] = useState(false);
+  useEffect(() => {
+    setAvailable(null);
+  }, [session]);
+  const [progress, setProgress] = useState("");
+  const resultRef = useRef<HTMLElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const [syncResult, setSyncResult] = useState("");
+  useEffect(() => () => pickerAbort.current?.abort(), [session]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [auto, setAuto] = useState(false);
   const [restore, setRestore] = useState<{
@@ -114,6 +153,20 @@ export default function SyncPage({
   const token = session?.access_token || "";
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => {
+    if (busy) return;
+    const target = error
+      ? errorRef.current
+      : preview
+        ? resultRef.current
+        : available
+          ? availableRef.current
+          : null;
+    if (target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "center" });
+    }
+  }, [preview, error, busy, available]);
+  useEffect(() => {
     if (!note) return;
     const timer = setTimeout(() => setNote(""), 6500);
     return () => clearTimeout(timer);
@@ -124,16 +177,25 @@ export default function SyncPage({
     setBusy(true);
     setNote("");
     setError("");
+    setSyncResult("");
+    setRecovered(false);
     try {
       setNote(await fn());
     } catch (e) {
-      setError(message(e));
+      if (e instanceof SheetAccessError) setRepair(true);
+      if (e instanceof SheetsSessionExpired) setSession(null);
+      setError(
+        e instanceof DOMException && e.name === "TimeoutError"
+          ? "Google took too long to respond. Compare again to verify the current sheet before retrying."
+          : message(e),
+      );
       setAuto(false);
       setPreview(null);
       setRestore(null);
       setSync("Needs attention");
     } finally {
       running.current = false;
+      setProgress("");
       setBusy(false);
     }
   }
@@ -175,11 +237,102 @@ export default function SyncPage({
       window.removeEventListener("online", tick);
     };
   }, [auto, session, linked, setSync]);
-  function compare(choice?: Choice) {
-    setAuto(false);
-    setSync("Review sync");
+  function showAuthorized(pageToken?: string) {
+    if (!token || lastId()) return;
     void run(async () => {
-      const p = await prepare(token, sheetId(id), choice);
+      setProgress("Checking authorized spreadsheets…");
+      const page = await authorizedSheets(token, pageToken);
+      setAvailable(page);
+      return "Choose a spreadsheet to preview. No changes made.";
+    });
+  }
+  function compare(choice?: Choice, choose = false, selected?: string) {
+    setAuto(false);
+    void run(async () => {
+      let access = token;
+      if (!access && user && linked) {
+        const renewed = await authorize(user.client);
+        setSession(renewed);
+        access = renewed.access_token;
+      }
+      if (linked !== lastId())
+        throw new DataError(
+          "The sheet link changed in another tab. Reload before continuing.",
+        );
+      let target = linked || selected || id;
+      let retryLinked = false;
+      if (selected && !linked) setId(selected);
+      if (choose) {
+        setProgress("Waiting for your selection in Google Drive…");
+        const controller = new AbortController();
+        pickerAbort.current = controller;
+        const before = await authorizedSheets(access)
+          .then((page) => new Set(page.files.map((file) => file.id)))
+          .catch(() => null);
+        if (controller.signal.aborted) return "Selection canceled.";
+        // A previous grant may have completed in a separate Google window.
+        const picked =
+          linked && before?.has(linked)
+            ? linked
+            : await pickSheet(
+                access,
+                project.trim(),
+                pickerKey.trim(),
+                controller.signal,
+                async () => {
+                  if (controller.signal.aborted || !before) return false;
+                  const page = await authorizedSheets(access);
+                  return page.files.some((file) =>
+                    linked ? file.id === linked : !before.has(file.id),
+                  );
+                },
+              );
+        if (!picked || controller.signal.aborted)
+          return linked
+            ? "Selection canceled. Use Retry linked sheet for your saved file."
+            : "Selection canceled. Choose from Google Drive to see authorized files.";
+        preferences.setItem("wealthledger.sync.project", project.trim());
+        preferences.setItem("wealthledger.sync.pickerKey", pickerKey.trim());
+        if (linked && picked !== missingSelection && picked !== linked)
+          throw new DataError(
+            "That selection does not match your linked sheet. Your existing link is unchanged.",
+          );
+        if (linked !== lastId())
+          throw new DataError(
+            "The sheet link changed in another tab. Reload before continuing.",
+          );
+        if (picked === missingSelection) {
+          setRecovered(true);
+          if (!linked) {
+            setProgress("Checking Google Drive for authorized sheets…");
+            const page = await authorizedSheets(access);
+            if (controller.signal.aborted || lastId())
+              return "Selection ended. Please retry.";
+            setAvailable(page);
+            return "Choose the correct spreadsheet below. No changes made.";
+          }
+          retryLinked = true;
+        } else {
+          setId(picked);
+          target = picked;
+        }
+      }
+      setProgress(
+        retryLinked
+          ? "Checking the previously linked sheet…"
+          : choose
+            ? "Sheet selected. Comparing with your device…"
+            : "Comparing your sheet and device…",
+      );
+      const p = await prepare(access, sheetId(target), choice);
+      if (choose && pickerAbort.current?.signal.aborted)
+        return "Selection ended. Please retry.";
+      if (linked !== lastId())
+        throw new DataError(
+          "The sheet link changed in another tab. Reload before continuing.",
+        );
+      setRepair(false);
+      setSync("Review sync");
       setPreview(p);
       return p.next
         ? "Review the changes before syncing."
@@ -202,11 +355,155 @@ export default function SyncPage({
       } catch {
         throw new DataError("This file is not a valid JSON backup.");
       }
+      if (isEncrypted(parsed)) {
+        setSecure({ saving: false, box: parsed });
+        return "";
+      }
       const after = validate(parsed);
       setRestore({ after, before: await snapshot(db) });
       return "Backup validated. Nothing has been changed yet.";
     });
   }
+  const fileControls = (
+    <>
+      {linked ? (
+        <Button
+          variant="outline"
+          disabled={busy || !!restore}
+          onClick={() => compare()}
+        >
+          Retry linked sheet
+        </Button>
+      ) : (
+        <>
+          <Button
+            variant="outline"
+            disabled={busy || !!restore}
+            onClick={() => showAuthorized()}
+          >
+            Choose from Google Drive
+          </Button>
+          {available && (
+            <div
+              className="connection grid gap-3"
+              aria-label="Authorized sheets"
+              role="region"
+              tabIndex={-1}
+              ref={availableRef}
+            >
+              <strong>Authorized spreadsheets</strong>
+              {recovered && (
+                <p>
+                  Google returned without a file ID. If the Google chooser is
+                  still open, close it. Check the updated list and choose the
+                  sheet you intended.
+                </p>
+              )}
+              <p>
+                {available.files.length
+                  ? "Select a file to compare without opening Google Picker."
+                  : "No editable spreadsheets on this page. Use Grant file access if your spreadsheet is missing."}
+              </p>
+              {available.files.map((file) => (
+                <button
+                  type="button"
+                  key={file.id}
+                  disabled={busy || !!restore}
+                  className="rounded-lg border bg-white p-3 text-left"
+                  onClick={() => compare(undefined, false, file.id)}
+                >
+                  <strong>{file.name}</strong>
+                  <small>Sheet ID · {file.id}</small>
+                </button>
+              ))}
+              {available.next && (
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => showAuthorized(available.next)}
+                >
+                  Next page
+                </Button>
+              )}
+            </div>
+          )}
+        </>
+      )}
+      {(linked || available || repair || error) && (
+        <details className="grant-access">
+          <summary>Grant file access</summary>
+          <p>
+            {linked
+              ? "Select only the linked master. If you already granted access, use Retry linked sheet above."
+              : "Use Google Picker only for a missing spreadsheet. If access was just granted, choose from Google Drive again to refresh the list."}
+          </p>
+          <details className="picker-settings">
+            <summary>Picker settings</summary>
+            <p>
+              Restrict the browser key to Google Picker and Drive. Allow both
+              websites in Google Cloud.
+            </p>
+            <ul className="mt-2 list-disc pl-5">
+              <li>
+                <code>{location.origin}/*</code>
+              </li>
+              <li>
+                <code>https://docs.google.com/*</code>
+              </li>
+            </ul>
+            <p>
+              Never enter an OAuth secret. Settings are saved locally after
+              selection.
+            </p>
+            <label>
+              Google Cloud project number
+              <input
+                inputMode="numeric"
+                value={project}
+                onChange={(e) => setProject(e.target.value.trim())}
+                disabled={busy}
+              />
+            </label>
+            <label>
+              Picker API key
+              <input
+                type="password"
+                autoComplete="off"
+                placeholder="Restricted browser key"
+                value={pickerKey}
+                onChange={(e) => setPickerKey(e.target.value.trim())}
+                disabled={busy}
+              />
+            </label>
+          </details>
+          <Button
+            variant="outline"
+            disabled={busy || !!restore}
+            onClick={() => compare(undefined, true)}
+          >
+            Open Google Picker
+          </Button>
+        </details>
+      )}
+    </>
+  );
+  const status = !linked
+    ? session
+      ? "Select a master sheet"
+      : "Optional cloud sync"
+    : busy
+      ? "Syncing…"
+      : !session
+        ? "Sheet linked · Authorization required"
+        : repair
+          ? "Sheet access required"
+          : preview?.conflicts.length
+            ? "Review conflicts"
+            : preview
+              ? "Review changes"
+              : auto
+                ? "Auto sync on"
+                : "Connected · Ready to sync";
   return (
     <div className="transfer">
       <h1>Data & sync</h1>
@@ -219,11 +516,26 @@ export default function SyncPage({
             </i>
             <div>
               <h2>Google Sheets</h2>
-              <p>{linked ? "Master sheet connected" : "Optional cloud sync"}</p>
+              <p aria-live="polite">{progress || status}</p>
             </div>
           </div>
+          {progress.startsWith("Waiting") && (
+            <Button
+              variant="outline"
+              onClick={() => pickerAbort.current?.abort()}
+            >
+              Cancel selection
+            </Button>
+          )}
+          {syncResult && (
+            <p role="status" className="connection">
+              {syncResult}
+            </p>
+          )}
           {linked && (
             <div className="connection">
+              <strong>{lastTitle() || "Master spreadsheet"}</strong>
+              <p>{user?.email}</p>
               <a
                 href={
                   "https://docs.google.com/spreadsheets/d/" +
@@ -241,121 +553,117 @@ export default function SyncPage({
               </small>
             </div>
           )}
-          {!session ? (
+          {!user ? (
+            <p>
+              Demo workspace · Google Sheets is disabled. Exit the demo and sign
+              in to sync personal records.
+            </p>
+          ) : user.localOnly ? (
+            <p>
+              Local unlock · Lock this workspace and sign in with Google to use
+              Sheets.
+            </p>
+          ) : linked && !session ? (
             <>
               <p>
-                Connect one sheet for all six tables and your monthly income.
-                Use Google’s Share menu to manage access.
+                Renew access to files you select or create with WealthLedger.
+                Nothing will be written until you confirm.
               </p>
-              <label>
-                Google OAuth client ID
-                <input
-                  placeholder="…apps.googleusercontent.com"
-                  value={client}
-                  onChange={(e) => setClient(e.target.value.trim())}
-                />
-              </label>
-              <details>
-                <summary>How to set up Google access</summary>
-                <p>
-                  In{" "}
-                  <a
-                    href="https://console.cloud.google.com/apis/credentials"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Google Cloud
-                  </a>
-                  , enable the Sheets API and create a Web application OAuth
-                  client. Add <strong>{location.origin}</strong> as an
-                  authorised JavaScript origin. If testing, add your Google
-                  account as a test user. Paste only the public client ID here.
-                </p>
-              </details>
+              <Button disabled={busy || !!restore} onClick={() => compare()}>
+                <RefreshCw />
+                {busy ? "Syncing…" : "Reauthorize & sync"}
+              </Button>
+            </>
+          ) : !session ? (
+            <>
               <p>
-                Google requests permission to edit your spreadsheets to support
-                existing sheet IDs. WealthLedger only writes to the master you
-                select. Sign-in tokens stay in this tab.
+                Connect a master sheet for {user.email}. Google access covers
+                files you create or select with WealthLedger. Only your chosen
+                master is synced.
               </p>
               <Button
-                disabled={busy || !client}
+                disabled={busy}
                 onClick={() =>
                   run(async () => {
-                    if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(client))
-                      throw new DataError("Check the Google OAuth client ID.");
-                    localStorage.setItem(clientKey, client);
-                    if (!ready) {
-                      await loadGoogle();
-                      setReady(true);
-                      return "Google is ready. Select Sign in with Google.";
-                    }
-                    setSession(await authorize(client));
-                    return "Signed in. Select a master sheet.";
+                    setSession(await authorize(user.client));
+                    return "Sheets connected. Select a master sheet.";
                   })
                 }
               >
-                {ready ? "Sign in with Google" : "Enable Google sign-in"}
+                Connect Google Sheets
               </Button>
             </>
           ) : (
             <>
-              <div className="flex gap-2 flex-wrap">
+              {!linked && (
+                <>
+                  {!preview && fileControls}
+                  {!preview && (
+                    <div className="flex gap-2 flex-wrap">
+                      <Button
+                        variant="outline"
+                        disabled={busy || !!restore}
+                        onClick={() => {
+                          if (
+                            !confirm(
+                              "Create a new spreadsheet in your Google Drive and upload this device’s financial records?",
+                            )
+                          )
+                            return;
+                          setAuto(false);
+                          setPreview(null);
+                          void run(async () => {
+                            setId(await create(token));
+                            setRepair(false);
+                            setSync("Synced");
+                            return "Master sheet created and populated.";
+                          });
+                        }}
+                      >
+                        <FileSpreadsheet />
+                        Create master sheet
+                      </Button>
+                      <Button
+                        disabled={busy}
+                        variant="outline"
+                        onClick={() => {
+                          setSession(null);
+                          setPreview(null);
+                          setAuto(false);
+                          setSync("Local only");
+                          setError("");
+                          setNote("Sheets access ended for this tab.");
+                        }}
+                      >
+                        End Sheets session
+                      </Button>
+                    </div>
+                  )}
+                  <label>
+                    Existing sheet ID or URL
+                    <input
+                      value={id}
+                      disabled={busy || auto}
+                      onChange={(e) => {
+                        setId(e.target.value);
+                        setPreview(null);
+                      }}
+                      placeholder="Already authorized sheets only"
+                    />
+                  </label>
+                </>
+              )}
+              {linked && !preview && repair && fileControls}
+              {!preview && !(linked && repair) && (
                 <Button
-                  disabled={busy || !!restore}
-                  onClick={() => {
-                    if (
-                      !confirm(
-                        "Create a new spreadsheet in your Google Drive and upload this device’s financial records?",
-                      )
-                    )
-                      return;
-                    setAuto(false);
-                    setPreview(null);
-                    void run(async () => {
-                      setId(await create(token));
-                      setSync("Synced");
-                      return "Master sheet created and populated.";
-                    });
-                  }}
+                  disabled={busy || (!linked && !id) || !!restore}
+                  onClick={() => compare()}
                 >
-                  <FileSpreadsheet />
-                  Create master sheet
+                  <RefreshCw />
+                  {busy ? "Syncing…" : "Compare & sync"}
                 </Button>
-                <Button
-                  disabled={busy}
-                  variant="outline"
-                  onClick={() => {
-                    setSession(null);
-                    setPreview(null);
-                    setAuto(false);
-                    setSync("Local only");
-                    setError("");
-                    setNote("Signed out of WealthLedger.");
-                  }}
-                >
-                  Sign out
-                </Button>
-              </div>
-              <label>
-                Existing sheet ID or URL
-                <input
-                  value={id}
-                  disabled={busy || auto}
-                  onChange={(e) => {
-                    setId(e.target.value);
-                    setPreview(null);
-                  }}
-                  placeholder="Paste your sheet URL"
-                />
-              </label>
-              <Button
-                disabled={busy || !id || !!restore}
-                onClick={() => compare()}
-              >
-                <RefreshCw />
-                Compare & sync
-              </Button>
-              {linked && linked === id && !preview && !restore && (
+              )}
+              {linked && !repair && !preview && !restore && (
                 <label className="auto">
                   <input
                     type="checkbox"
@@ -370,12 +678,34 @@ export default function SyncPage({
                 </label>
               )}
               {preview && (
-                <section className="confirm">
+                <section
+                  className="confirm"
+                  ref={resultRef}
+                  tabIndex={-1}
+                  aria-label="Sync preview"
+                >
+                  {recovered && (
+                    <p>
+                      Google returned without a file ID. If the Google chooser
+                      is still open, close it. This preview uses your previously
+                      linked sheet. Check the destination before confirming.
+                    </p>
+                  )}
+                  <h3>
+                    {preview.conflicts.length && !preview.next
+                      ? "Review conflicts"
+                      : preview.push || preview.pull
+                        ? "Review changes"
+                        : "No changes needed"}
+                  </h3>
                   <strong>
                     {preview.push} to sheet · {preview.pull} to device ·{" "}
                     {preview.deletions} deletions
                   </strong>
-                  <p>Destination · {preview.id}</p>
+                  <p>Destination · {preview.remote.title || preview.id}</p>
+                  {preview.remote.title && (
+                    <small>Sheet ID · {preview.id}</small>
+                  )}
                   {preview.conflicts.length > 0 && (
                     <div>
                       <p>
@@ -402,6 +732,15 @@ export default function SyncPage({
                         onClick={() =>
                           run(async () => {
                             await apply(token, preview);
+                            setSyncResult(
+                              preview.push || preview.pull
+                                ? "Sync complete. Sent " +
+                                    preview.push +
+                                    " to the sheet and received " +
+                                    preview.pull +
+                                    " on this device."
+                                : "Already up to date. No records were changed.",
+                            );
                             setId(preview.id);
                             setPreview(null);
                             setSync("Synced");
@@ -428,23 +767,59 @@ export default function SyncPage({
               )}
             </>
           )}
-          {linked && (
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={() => {
-                disconnect();
-                setSession(null);
-                setAuto(false);
-                setId("");
-                setPreview(null);
-                setSync("Local only");
-                setError("");
-                setNote("Disconnected. Your sheet remains in Google Drive.");
-              }}
-            >
-              Disconnect sheet
-            </Button>
+          {linked && !user?.localOnly && (
+            <details>
+              <summary>Sheet settings</summary>
+              {session && !repair && !preview && (
+                <p>
+                  This sheet is already linked. Use Compare &amp; sync to open
+                  its preview directly.
+                </p>
+              )}
+              <p>
+                Disconnect to choose another sheet. Your local data and Google
+                Drive file will remain. Manage Google permissions in your Google
+                Account.
+              </p>
+              <div className="flex flex-wrap gap-2 mt-3">
+                {session && (
+                  <Button
+                    disabled={busy}
+                    variant="outline"
+                    onClick={() => {
+                      setSession(null);
+                      setPreview(null);
+                      setAuto(false);
+                      setSync("Local only");
+                      setError("");
+                      setNote("Sheets access ended for this tab.");
+                    }}
+                  >
+                    End Sheets session
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => {
+                    disconnect();
+                    setSyncResult("");
+                    setRepair(false);
+                    setSession(null);
+                    setAuto(false);
+                    setId("");
+                    setPreview(null);
+                    setSync("Local only");
+                    setError("");
+                    setNote(
+                      "Disconnected. Your sheet remains in Google Drive.",
+                    );
+                  }}
+                >
+                  Disconnect sheet
+                </Button>
+              </div>
+            </details>
           )}
         </section>
         <div className="utilities">
@@ -489,11 +864,43 @@ export default function SyncPage({
               </div>
             </div>
             <p>
-              JSON and Excel files contain unencrypted financial information.
-              Store them privately.
+              Plain JSON and Excel exports contain unencrypted financial
+              information. Store them privately.
             </p>
+            {secure && (
+              <BackupDialog
+                saving={secure.saving}
+                close={() => setSecure(null)}
+                submit={async (pass) => {
+                  if (secure.saving) {
+                    const file = await encryptedBackup(
+                      pass,
+                      await snapshot(db),
+                    );
+                    const blob = new Blob([JSON.stringify(file)], {
+                      type: "application/json",
+                    });
+                    if (blob.size > 100 * 1024 * 1024) throw Error();
+                    download(
+                      blob,
+                      "WealthLedger-encrypted-" + today() + ".json",
+                    );
+                  } else {
+                    const after = validate(
+                      await readEncrypted(pass, secure.box),
+                    );
+                    setRestore({ after, before: await snapshot(db) });
+                  }
+                }}
+              />
+            )}
+            <Button disabled={busy} onClick={() => setSecure({ saving: true })}>
+              <LockKeyhole />
+              Encrypted backup
+            </Button>
             <div className="flex gap-2 flex-wrap">
               <Button
+                variant="outline"
                 disabled={busy}
                 onClick={() =>
                   run(async () => {
@@ -537,6 +944,7 @@ export default function SyncPage({
                     run(async () => {
                       await replace(db, restore.after, restore.before);
                       disconnect();
+                      setRepair(false);
                       setSession(null);
                       setId("");
                       setRestore(null);
@@ -571,10 +979,12 @@ export default function SyncPage({
       {(busy || note || error) && (
         <div
           className={"transfer-note " + (error ? "bad" : "")}
+          ref={errorRef}
+          tabIndex={-1}
           role={error ? "alert" : "status"}
         >
           {!error && <CheckCircle2 size={17} />}
-          {busy ? "Working…" : error || note}
+          {busy ? progress || "Working…" : error || note}
         </div>
       )}
     </div>

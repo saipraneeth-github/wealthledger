@@ -1,33 +1,44 @@
+import { preferences } from "../workspace";
 import { db } from "../db";
 import { snapshot, replace, DataError, tabs, type Snapshot } from "./snapshot";
-import { readMaster, writeMaster, createMaster } from "./sheets";
+import {
+  defaultSheetTitle,
+  readMaster,
+  writeMaster,
+  createMaster,
+} from "./sheets";
 import { fingerprint, reconcile, type Choice } from "./merge";
 
 const prefix = "wealthledger.sync.";
-export const lastId = () => localStorage.getItem(prefix + "sheet") ?? "";
-export const lastTime = () => localStorage.getItem(prefix + "time");
+export const lastId = () => preferences.getItem(prefix + "sheet") ?? "";
+export const lastTitle = () => preferences.getItem(prefix + "title");
+export const lastTime = () => preferences.getItem(prefix + "time");
 export function disconnect() {
-  localStorage.removeItem(prefix + "sheet");
-  localStorage.removeItem(prefix + "base");
-  localStorage.removeItem(prefix + "time");
+  preferences.removeItem(prefix + "sheet");
+  preferences.removeItem(prefix + "title");
+  preferences.removeItem(prefix + "base");
+  preferences.removeItem(prefix + "time");
 }
-async function checkpoint(id: string, s: Snapshot) {
+async function checkpoint(id: string, s: Snapshot, title: string) {
   const base = await fingerprint(s);
-  localStorage.removeItem(prefix + "base");
-  localStorage.setItem(prefix + "sheet", id);
-  localStorage.setItem(prefix + "base", JSON.stringify(base));
-  localStorage.setItem(prefix + "time", new Date().toISOString());
+  preferences.removeItem(prefix + "base");
+  preferences.setItem(prefix + "sheet", id);
+  preferences.setItem(prefix + "title", title);
+  preferences.setItem(prefix + "base", JSON.stringify(base));
+  preferences.setItem(prefix + "time", new Date().toISOString());
 }
 export async function create(token: string) {
   const s = await snapshot(db);
   const id = await createMaster(token, s);
-  await checkpoint(id, s);
+  await checkpoint(id, s, defaultSheetTitle);
   return id;
 }
 export async function prepare(token: string, id: string, choice?: Choice) {
   const local = await snapshot(db);
   const remote = await readMaster(token, id);
-  const base = id === lastId() ? localStorage.getItem(prefix + "base") : null;
+  if (id === lastId() && remote.title)
+    preferences.setItem(prefix + "title", remote.title);
+  const base = id === lastId() ? preferences.getItem(prefix + "base") : null;
   if (!remote.snapshot && base)
     throw new DataError(
       "The connected master no longer contains the expected tabs. Check the sheet before reconnecting.",
@@ -64,5 +75,5 @@ export async function apply(token: string, preview: Preview) {
     if (push) await writeMaster(token, id, latest.info, next);
     if (pull) await replace(db, next, local);
   }
-  await checkpoint(id, next);
+  await checkpoint(id, next, remote.title);
 }

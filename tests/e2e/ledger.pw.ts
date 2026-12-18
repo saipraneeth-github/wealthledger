@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./demo";
 import { editSaved } from "./history";
 import { readFile } from "node:fs/promises";
 import PDFDocument from "pdfkit";
@@ -242,6 +242,8 @@ test("invalid JSON is rejected, valid backup requires confirmation", async ({
 test("protected PDF, locker reuse, automatic relock and backup exclusion", async ({
   page: p,
 }) => {
+  // Includes multiple encrypted PDFs, passphrase checks and a backup download.
+  test.setTimeout(120_000);
   await account(p);
   await offline(p);
   await statement(p, "first.pdf", "application/pdf", await protectedPDF("01"));
@@ -343,6 +345,7 @@ test("M01 reopen offline in a new tab with plan and bank data", async ({
   await p.close();
   await context.setOffline(true);
   await next.goto(url);
+  await button(next, "Open demo workspace").click();
   await link(next, "Blueprint").click();
   await expect(field(next, "Expected monthly income")).toHaveValue("60000");
   await link(next, "Transactions").click();

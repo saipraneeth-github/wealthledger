@@ -5,6 +5,7 @@ import {
   Landmark,
   ListChecks,
   ChartPie,
+  ChartSpline,
   Cloud,
   ChevronRight,
   ShieldCheck,
@@ -16,6 +17,7 @@ import {
 } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { monthName } from "./insights/model";
+import { AccountMenu } from "./Login";
 
 const links = [
   { hash: "#dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -23,6 +25,7 @@ const links = [
   { hash: "#accounts", label: "Accounts", icon: Landmark },
   { hash: "#transactions", label: "Transactions", icon: ListChecks },
   { hash: "#portfolio", label: "Portfolio", icon: ChartPie },
+  { hash: "#forecast", label: "Forecast", icon: ChartSpline },
   { hash: "#data", label: "Data & sync", icon: Cloud },
 ];
 interface InstallEvent extends Event {
@@ -86,9 +89,9 @@ export default function Shell({
         </div>
         <div role="navigation" aria-label="Main" className="rail-links">
           <small>Workspace</small>
-          {links.map(({ icon: Icon, hash, label }, i) => (
-            <div className={i === 5 ? "cloud-link" : "primary-link"} key={hash}>
-              {i === 5 && <small>Settings</small>}
+          {links.map(({ icon: Icon, hash, label }) => (
+            <div className={hash === "#data" ? "cloud-link" : "primary-link"} key={hash}>
+              {hash === "#data" && <small>Settings</small>}
               <a
                 href={hash}
                 aria-label={label}
@@ -164,6 +167,7 @@ export default function Shell({
             <FileDown />
             <span>{exporting ? "Preparing…" : "Export Excel"}</span>
           </Button>
+          <AccountMenu />
         </div>
       </header>
     </>

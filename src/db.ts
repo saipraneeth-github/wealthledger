@@ -1,3 +1,5 @@
+import { encryptedStores } from "./security/storage";
+import type { Cipher } from "./security/crypto";
 import Dexie, { type Table } from "dexie";
 
 export interface Account {
@@ -120,7 +122,8 @@ export class Ledger extends Dexie {
   categorization_rules!: Table<Rule, string>;
   investments!: Table<Investment, string>;
   investment_logs!: Table<InvestmentLog, string>;
-  constructor(name = "WealthLedger") {
+  hashIndex: (v: string) => string = (v) => v;
+  constructor(name = "WealthLedger", key?: Cipher) {
     super(name);
     this.version(1).stores({
       accounts: "id,type,updated_at",
@@ -131,6 +134,10 @@ export class Ledger extends Dexie {
       investments: "id,asset_class,last_updated",
       investment_logs: "id,investment_id,bank_txn_id,txn_date",
     });
+    if (key) {
+      encryptedStores(this, key);
+      this.hashIndex = (v) => key.index(v);
+    }
     this.on("populate", (tx) => {
       const rows = starterBudgets();
       return tx
@@ -140,7 +147,12 @@ export class Ledger extends Dexie {
     });
   }
 }
-export const db = new Ledger();
+export let db: Ledger;
+export function openWorkspace(name: string, key?: Cipher) {
+  if (db) throw Error("Workspace already open");
+  db = new Ledger(name, key);
+  return db.planned_budgets.toArray();
+}
 export const currency = new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",

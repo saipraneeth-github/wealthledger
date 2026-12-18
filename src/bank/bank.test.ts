@@ -1,3 +1,4 @@
+import { Cipher } from "../security/crypto";
 import "fake-indexeddb/auto";
 import { test, expect } from "vitest";
 import { Ledger } from "../db";
@@ -49,54 +50,63 @@ test("signed amounts and invalid dates", () => {
   ]);
   expect(r.skipped).toHaveLength(1);
 });
-test("rules, import idempotence, atomic buy, rollback and relinking", async () => {
-  const db = new Ledger("test-bank");
-  try {
-    const id = await saveAccount(db, {
-      name: "Test",
-      type: "bank",
-      opening_balance: 0,
-    });
-    expect(await importRows(db, id, [...lines, lines[0]])).toMatchObject({
-      added: 3,
-      skipped: 1,
-    });
-    const first = await db.transactions
-      .where("txn_date")
-      .equals("2026-04-01")
-      .first();
-    if (!first) throw Error();
-    const changes = {
-      bucket: "investment" as const,
-      category: "Equity",
-      notes: "",
-      clean_merchant: "Fund",
-      linked_investment_id: null,
-      is_verified: true,
-    };
-    const create = { name: "Fund", asset_class: "equity_mf" as const };
-    await expect(
-      review(db, first, changes, "no-match", create),
-    ).rejects.toThrow("keyword");
-    expect(await db.investments.count()).toBe(0);
-    expect(await db.investment_logs.count()).toBe(0);
-    expect(await review(db, first, changes, "/upi.FUND/", create)).toBe(1);
-    expect(await importRows(db, id, lines)).toEqual({
-      added: 0,
-      skipped: 3,
-      ids: [],
-    });
-    const next = { ...lines[1], txnDate: "2026-05-01" };
-    await importRows(db, id, [next]);
-    expect(await db.investment_logs.count()).toBe(3);
-    expect((await db.investments.toArray())[0].invested_amount).toBe(1400.25);
-    const current = await db.transactions.get(first.id);
-    if (!current) throw Error();
-    await review(db, current, { ...changes, bucket: "expense" });
-    expect((await db.investments.toArray())[0].invested_amount).toBe(400);
-    expect(await db.investment_logs.count()).toBe(2);
-    expect(await db.transactions.filter((r) => r.is_verified).count()).toBe(1);
-  } finally {
-    await db.delete();
-  }
-});
+test.each([true, false])(
+  "rules, import idempotence, atomic buy, rollback and relinking encrypted=%s",
+  async (encrypted) => {
+    const db = new Ledger(
+      "test-bank",
+      encrypted
+        ? new Cipher(crypto.getRandomValues(new Uint8Array(64)))
+        : undefined,
+    );
+    try {
+      const id = await saveAccount(db, {
+        name: "Test",
+        type: "bank",
+        opening_balance: 0,
+      });
+      expect(await importRows(db, id, [...lines, lines[0]])).toMatchObject({
+        added: 3,
+        skipped: 1,
+      });
+      const first = await db.transactions
+        .filter((r) => r.txn_date === "2026-04-01")
+        .first();
+      if (!first) throw Error();
+      const changes = {
+        bucket: "investment" as const,
+        category: "Equity",
+        notes: "",
+        clean_merchant: "Fund",
+        linked_investment_id: null,
+        is_verified: true,
+      };
+      const create = { name: "Fund", asset_class: "equity_mf" as const };
+      await expect(
+        review(db, first, changes, "no-match", create),
+      ).rejects.toThrow("keyword");
+      expect(await db.investments.count()).toBe(0);
+      expect(await db.investment_logs.count()).toBe(0);
+      expect(await review(db, first, changes, "/upi.FUND/", create)).toBe(1);
+      expect(await importRows(db, id, lines)).toEqual({
+        added: 0,
+        skipped: 3,
+        ids: [],
+      });
+      const next = { ...lines[1], txnDate: "2026-05-01" };
+      await importRows(db, id, [next]);
+      expect(await db.investment_logs.count()).toBe(3);
+      expect((await db.investments.toArray())[0].invested_amount).toBe(1400.25);
+      const current = await db.transactions.get(first.id);
+      if (!current) throw Error();
+      await review(db, current, { ...changes, bucket: "expense" });
+      expect((await db.investments.toArray())[0].invested_amount).toBe(400);
+      expect(await db.investment_logs.count()).toBe(2);
+      expect(await db.transactions.filter((r) => r.is_verified).count()).toBe(
+        1,
+      );
+    } finally {
+      await db.delete();
+    }
+  },
+);

@@ -4,10 +4,14 @@ Run `npm run build` and then `npm run test:e2e` on a desktop with Chrome install
 
 ## Automated journeys
 
-The source column names the corresponding .pw.ts file and test in that file, in order.
+The source column names the corresponding .pw.ts file and test in that file, in order. Choose **Open demo workspace** for local journeys, including M01 on each offline launch. Use Google sign-in plus the device passphrase for Sheets. Unlock offline gives local access only. The auth and sync tests use locally signed test credentials and simulated Google services.
 
 | ID | Source | Steps to repeat | Expected result |
 | --- | --- | --- | --- |
+| SEC02 | migration 1 | Seed an older personal database with a test plan and a linked sheet. Convert and inspect raw browser storage. | Income, rent and sheet remain available after unlock. Stored budget and link no longer contain the original text. |
+| SEC01 | security 1 | Set up a device passphrase, save income and rent, export an encrypted backup, change the plan and restore. Lock, reload offline, test invalid and valid passphrases, then simulate five minutes idle. | Incorrect backup and device passphrases fail. Restored values survive offline. No Sheets authorization is available. Inactivity closes the ledger. |
+| PICK01 | picker 1 | Connect with simulated file-specific consent. Use Choose from Google Drive and check an editable spreadsheet without loading Picker. Expand Grant file access, cancel Google Picker, close a separate popup without a callback while Drive grants access, send a delayed selection and also check Escape cancellation, reject a PDF, preview a selected spreadsheet and cancel. Create a master, simulate a missing permission, pick another file and then the original. | Linked comparison bypasses Picker. Picker only opens from the explicit permission flow. An unlinked workspace refreshes the file list. An existing link opens a labeled preview of its saved destination. Late responses have no effect. No selection writes a file. An unrelated ID cannot replace the master. Reselecting the original with only its ID returns a focused comparison. Confirming an unchanged ledger reports that it is up to date without writing. |
+| AUTH01 | auth 1 | Open a protected page directly. Try a mismatched nonce, then sign in as A. Save income and rent. Try connecting Sheets as B. Sign out with another tab open, switch to B, reload, unlock with the passphrase alone, return to sign-in, open the demo, then return to A. | Invalid credentials and mismatched Sheets access fail. Both A tabs close the ledger. B and demo start blank. A retains the saved plan and the previous unscoped income is untouched. |
 | WL01 | ledger 1 | Enter ₹1,00,000 income, ₹24,000 rent and ₹12,000 annual insurance. Go offline, reload, open all six sections. | ₹75,000 remains after the monthly plan. Each page fits the viewport. |
 | WL02 | journeys 1 | Enter ₹1,000 income. Try a duplicate category. Add ₹3,600 quarterly tuition with notes, cancel a rename, remove tuition and enter a gold target. | Duplicate rejected, ₹200 monthly shortfall, cancelled edit discarded, target counted. |
 | WL03 | journeys 2 | Start without accounts. Add bank ₹10,000.25, wallet ₹500 and card debt ₹2,000. Try duplicate name, rename, cancel removal then confirm. | Net balance changes from ₹8,500.25 to ₹10,500.25 only after removal. |
@@ -40,7 +44,7 @@ Check the standalone display mode and icon sizes. Save ₹60,000 income and a �
 
 ### M02 browser simulation
 
-Use two separate browser profiles against a single simulated Sheets service. Publish ₹1,00,000 income from profile A. Connect by sheet ID in profile B, check that income, change it to ₹85,000 and sync. Change rent to ₹23,000 in A. Verify both changes after sync. Test conflicting edits and stale previews as in WL11. Simulate HTTP 401 and check that the sign-in prompt appears and local income survives disconnection.
+Use two separate browser profiles against a single simulated Sheets service. Publish ₹1,00,000 income from profile A. Connect by sheet ID in profile B, check that income, change it to ₹85,000 and sync. Change rent to ₹23,000 in A. Verify both changes after sync. Test conflicting edits and stale previews as in WL11. Simulate HTTP 401 and check that the saved title remains visible. Change income locally, reauthorize and cancel. Verify zero additional writes. Reload, sign in and reauthorize again. Confirm a single write, end the session and disconnect under Sheet settings. Check that both copies retain the updated income.
 
 ## Guided device checks
 
@@ -63,7 +67,7 @@ Use a disposable profile and a blank ledger. Stop at the first unexpected result
 ### M02 · Live sync with disposable data
 
 1. Use the same test site on both devices. Follow the Google setup in the README with a test account and authorized origin. Enter credentials only on Google's sign-in screen.
-2. On the phone, open Data & sync. Enable Google sign-in and create a new master sheet. Confirm it has six tabs and one transaction.
+2. On the phone, sign in to a fresh personal test workspace. Repeat the M01 plan and debit there. Open Data & sync. Select Connect Google Sheets with the same account and create a new master sheet. Confirm it has six tabs and one transaction.
 3. On a clean laptop profile, connect the test sheet by ID, choose Compare & sync, and review the preview. Stop if it proposes unexpected deletions or conflicts. Confirm and verify the phone's plan and debit.
 4. On the laptop change rent to ₹21,000. Sync the laptop, then the phone. Confirm ₹38,000 remains and the debit still appears exactly once.
 5. Change expected income on the phone to ₹62,000. Sync in reverse order. Check that the laptop shows ₹40,000 remaining.

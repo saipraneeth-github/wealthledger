@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./demo";
 import { editSaved, pane } from "./history";
 import * as XLSX from "xlsx";
 const b = (p: Page, name: string) =>

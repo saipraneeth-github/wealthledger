@@ -1,3 +1,4 @@
+import { preferences } from "../workspace";
 import { useMemo, useState, useEffect, useRef } from "react";
 import {
   CloudUpload,
@@ -205,9 +206,9 @@ export function Import({
   function preset(save: boolean) {
     try {
       if (save)
-        localStorage.setItem(key, JSON.stringify({ mapping, header, signed }));
+        preferences.setItem(key, JSON.stringify({ mapping, header, signed }));
       else {
-        const p = JSON.parse(localStorage.getItem(key) || "null");
+        const p = JSON.parse(preferences.getItem(key) || "null");
         if (
           !p ||
           !p.mapping ||
@@ -243,7 +244,7 @@ export function Import({
           " imported · " +
           summary.skipped +
           " duplicates skipped",
-          summary.ids,
+        summary.ids,
       );
     } catch (e) {
       setError(
